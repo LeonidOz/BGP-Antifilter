@@ -120,6 +120,13 @@ proxies is outside this limit.
 With an empty `DNS_RESOLVERS`, route lookups check IPv4 entries in `/etc/hosts`,
 including Docker `extra_hosts`, before querying system DNS servers through
 `dnspython`. Explicit DNS servers bypass the hosts file.
+If a server returns `NXDOMAIN` or no A records, the app tries the next
+server in `DNS_RESOLVERS`. Only list servers that may receive queries for
+all names in your lists.
+
+If your local DNS server limits queries, set `DNS_QPS` below that limit
+to leave room for other clients. For a shared limit of 20 queries per
+second, try `DNS_QPS=10`.
 
 Save settings and click **Apply now**.
 BGP options marked “restart” require a container restart;
@@ -167,7 +174,7 @@ Use a version tag or `latest`, the latest stable release, for a normal installat
 
 ### Correcting release numbering: 6.0.x → 1.0.1
 
-Versions 6.0.0–6.0.2 were misnumbered builds. Their work is consolidated in 1.0.1; old tags and images remain available for rollback. Old updaters consider 1.x an older version. For the first transition, follow the manual update steps above: back up your data, set `BGP_ANTIFILTER_VERSION=1.0.3` in `.env`, then run `docker compose pull` and `docker compose up -d`. For Portainer, change the stack image tag. A one-time backport of version checking also enables the panel button. Version 1.0.1 includes the corrected comparison; subsequent 1.x releases update normally.
+Versions 6.0.0–6.0.2 were misnumbered builds. Their work is consolidated in 1.0.1; old tags and images remain available for rollback. Old updaters consider 1.x an older version. For the first transition, follow the manual update steps above: back up your data, set `BGP_ANTIFILTER_VERSION=1.0.4` in `.env`, then run `docker compose pull` and `docker compose up -d`. For Portainer, change the stack image tag. A one-time backport of version checking also enables the panel button. Version 1.0.1 includes the corrected comparison; subsequent 1.x releases update normally.
 
 ### Web updates for repository deployments
 

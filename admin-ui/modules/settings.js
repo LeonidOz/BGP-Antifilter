@@ -131,7 +131,8 @@ function renderSettingInput(item) {
     `value="${escapeHtml(multiplier > 1 ? Number(item.value) / multiplier : item.value)}"`,
     item.min != null ? `min="${Number(item.min) / multiplier}"` : "",
     item.max != null ? `max="${Number(item.max) / multiplier}"` : "",
-    multiplier > 1 ? `step="${1 / multiplier}"` : item.type === "number" ? `step="0.1"` : "",
+    // A one-second step repeats in minutes and days. Round to seconds in settingsFormValues.
+    multiplier > 1 ? `step="any"` : item.type === "number" ? `step="0.1"` : "",
   ].filter(Boolean).join(" ");
   return `<input ${attrs}>`;
 }

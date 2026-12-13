@@ -74,7 +74,7 @@ class DnsResolverTests(unittest.TestCase):
         self.assertEqual((udp.call_count, tcp.call_count, limiter.calls), (1, 1, 2))
 
     def test_failed_nameserver_consumes_a_slot_before_failover(self):
-        for failure in ("servfail", "timeout", "no-a-records"):
+        for failure in ("servfail", "timeout", "no-a-records", "nxdomain"):
             with self.subTest(failure=failure):
                 limiter = CountingLimiter()
                 calls = []
@@ -87,6 +87,8 @@ class DnsResolverTests(unittest.TestCase):
                         result = dns.message.make_response(request)
                         if failure == "servfail":
                             result.set_rcode(dns.rcode.SERVFAIL)
+                        elif failure == "nxdomain":
+                            result.set_rcode(dns.rcode.NXDOMAIN)
                         return result
                     return address_response(request)
 
@@ -97,6 +99,45 @@ class DnsResolverTests(unittest.TestCase):
                 self.assertEqual(result, ["203.0.113.10"])
                 self.assertEqual(calls, ["192.0.2.53", "192.0.2.54"])
                 self.assertEqual(limiter.calls, 2)
+
+    def test_timeout_then_nxdomain_tries_only_remaining_custom_server(self):
+        servers = ["192.0.2.53", "192.0.2.54", "192.0.2.55"]
+        limiter = CountingLimiter()
+        calls = []
+
+        def response(request, where, **kwargs):
+            calls.append(where)
+            if where == servers[0]:
+                raise dns.exception.Timeout
+            if where == servers[1]:
+                result = dns.message.make_response(request)
+                result.set_rcode(dns.rcode.NXDOMAIN)
+                return result
+            return address_response(request)
+
+        with mock.patch("dns.query.udp", side_effect=response):
+            result = dns_resolver.resolve_ipv4_addresses(
+                "example.test", nameservers=servers, rate_limiter=limiter,
+            )
+        self.assertEqual(result, ["203.0.113.10"])
+        self.assertEqual(calls, servers)
+        self.assertEqual(limiter.calls, 3)
+
+    def test_all_custom_servers_return_nxdomain_before_cache_fallback(self):
+        servers = ["192.0.2.53", "192.0.2.54"]
+        limiter = CountingLimiter()
+
+        def response(request, where, **kwargs):
+            result = dns.message.make_response(request)
+            result.set_rcode(dns.rcode.NXDOMAIN)
+            return result
+
+        with mock.patch("dns.query.udp", side_effect=response) as query:
+            with self.assertRaises(RuntimeError) as error:
+                dns_resolver.resolve_ipv4_addresses("example.test", nameservers=servers, rate_limiter=limiter)
+        self.assertIsInstance(error.exception.__cause__, dns.resolver.NXDOMAIN)
+        self.assertEqual([call.args[1] for call in query.call_args_list], servers)
+        self.assertEqual(limiter.calls, 2)
 
     def test_waiting_for_qps_does_not_exhaust_failover_timeout(self):
         limiter = CountingLimiter(delay=0.04)
@@ -120,6 +161,22 @@ class DnsResolverTests(unittest.TestCase):
         with mock.patch.object(dns_resolver, "read_hosts", side_effect=AssertionError("read hosts")):
             with mock.patch("dns.query.udp", side_effect=address_response):
                 self.assertEqual(self.resolve(rate_limiter=CountingLimiter()), ["203.0.113.10"])
+
+    def test_system_nxdomain_does_not_trigger_custom_failover(self):
+        system = dns.resolver.Resolver(configure=False)
+        system.nameservers = ["192.0.2.53", "192.0.2.54"]
+
+        def response(request, where, **kwargs):
+            result = dns.message.make_response(request)
+            result.set_rcode(dns.rcode.NXDOMAIN)
+            return result
+
+        with mock.patch("dns.resolver.get_default_resolver", return_value=system):
+            with mock.patch("dns.query.udp", side_effect=response) as query:
+                with self.assertRaises(RuntimeError) as error:
+                    dns_resolver.resolve_ipv4_addresses("example.test.", hosts={})
+        self.assertIsInstance(error.exception.__cause__, dns.resolver.NXDOMAIN)
+        self.assertEqual(query.call_count, 1)
 
     def test_system_search_suffix_for_short_names(self):
         system = dns.resolver.Resolver(configure=False)
@@ -147,7 +204,7 @@ class DnsResolverTests(unittest.TestCase):
 
     def test_literal_ipv4_skips_resolver_and_limiter(self):
         limiter = CountingLimiter()
-        with mock.patch("dns.resolver.Resolver", side_effect=AssertionError("literal queried")):
+        with mock.patch.object(dns_resolver, "_LookupResolver", side_effect=AssertionError("literal queried")):
             self.assertEqual(dns_resolver.resolve_ipv4_addresses("203.0.113.10", rate_limiter=limiter), ["203.0.113.10"])
         self.assertEqual(limiter.calls, 0)
 

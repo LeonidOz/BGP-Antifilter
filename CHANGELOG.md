@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.4 - 2026-12-13
+
+- Restore DNS failover after `NXDOMAIN`. When a custom resolver reports that a domain does not exist, the app tries the remaining servers in `DNS_RESOLVERS` before using cached routes. System DNS behavior is unchanged.
+- Fix a browser validation error that could block saving settings with a valid refresh interval in minutes or cache lifetime in days. The panel now accepts values such as 60 minutes and 7 days and still stores them in seconds.
+
 ## 1.0.3 - 2026-12-13
 
 - Download external sources in parallel with `FETCH_WORKERS` (default 8). Resolve each unique domain once per update while preserving source attribution, separate caches and exclusion priority.

@@ -99,6 +99,32 @@ test("route search and readable settings preserve seconds when saved", async ({p
   expect((await page.locator('[data-setting-key="DNS_RESOLVERS"]').boundingBox()).height).toBeLessThan(160);
 });
 
+test("saving DNS settings accepts a 60-minute interval and a seven-day cache", async ({page}) => {
+  const response = await page.request.put("/api/settings", {
+    data: {values: {UPDATE_INTERVAL: "3600", CACHE_MAX_AGE: "604800"}}
+  });
+  expect(response.ok()).toBeTruthy();
+  await navigate(page, "settings");
+  const interval = page.locator('[data-setting-key="UPDATE_INTERVAL"]');
+  const cache = page.locator('[data-setting-key="CACHE_MAX_AGE"]');
+  await expect(interval).toHaveValue("60");
+  await expect(cache).toHaveValue("7");
+  // Browsers disagree on stepMismatch for repeating decimal steps.
+  for (const field of [interval, cache]) {
+    await expect(field).toHaveAttribute("step", "any");
+    expect(await field.evaluate(input => input.checkValidity())).toBeTruthy();
+  }
+  await page.locator('[data-setting-key="DNS_QPS"]').fill("10");
+  await page.locator("#save-settings-btn").click();
+  await expect(page.locator("#settings-save-status")).toContainText("Saved");
+  const {values} = await (await page.request.get("/api/settings")).json();
+  expect([values.UPDATE_INTERVAL, values.CACHE_MAX_AGE, values.DNS_QPS]).toEqual(["3600", "604800", "10"]);
+  await interval.fill("0.4");
+  expect(await interval.evaluate(input => input.validity.rangeUnderflow)).toBeTruthy();
+  await cache.fill("31");
+  expect(await cache.evaluate(input => input.validity.rangeOverflow)).toBeTruthy();
+});
+
 test("Google toggling and settings saves preserve unrelated and hidden overrides", async ({page}) => {
   await page.request.put("/api/settings", {data: {values: {FETCH_TIMEOUT: "45"}}});
   await navigate(page, "lists");

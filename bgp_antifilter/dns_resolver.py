@@ -57,6 +57,27 @@ def use_rate_limiter(limiter):
         _worker_state.limiter = previous
 
 
+class _LookupResolver(dns.resolver.Resolver):
+    """Track the responding server even when dnspython raises NXDOMAIN."""
+
+    last_server = None
+
+    def resolve_custom(self, domain):
+        while True:
+            try:
+                return self.resolve(domain, "A", search=False)
+            except (dns.resolver.NXDOMAIN, dns.resolver.NoAnswer):
+                # dnspython may already have skipped earlier servers on
+                # timeout or SERVFAIL. Continue strictly after the responder.
+                if self.last_server is None:
+                    raise
+                remaining = self.nameservers[self.nameservers.index(self.last_server) + 1:]
+                if not remaining:
+                    raise
+                self.nameservers = remaining
+                self.lifetime = self.timeout * len(remaining)
+
+
 class _RateLimitedNameserver(dns.nameserver.Do53Nameserver):
     def __init__(self, address, port, limiter, resolver):
         super().__init__(address, port)
@@ -71,6 +92,7 @@ class _RateLimitedNameserver(dns.nameserver.Do53Nameserver):
         # must not consume its network timeout, particularly at low QPS with
         # many workers. Resolve reads this public lifetime value on each retry.
         self._resolver.lifetime += waited
+        self._resolver.last_server = self
         return super().query(*args, **kwargs)
 
 
@@ -119,7 +141,7 @@ def resolve_ipv4_addresses(domain, *, nameservers=None, timeout=DEFAULT_TIMEOUT,
         raise ValueError("DNS timeout must be a positive finite number")
     limiter = rate_limiter or getattr(_worker_state, "limiter", None) or _default_limiter
     try:
-        resolver = dns.resolver.Resolver(configure=False)
+        resolver = _LookupResolver(configure=False)
         if nameservers:
             addresses = [(str(ipaddress.ip_address(server)), 53) for server in nameservers]
         else:
@@ -146,20 +168,8 @@ def resolve_ipv4_addresses(domain, *, nameservers=None, timeout=DEFAULT_TIMEOUT,
             _RateLimitedNameserver(address, port, limiter, resolver)
             for address, port in addresses
         ]
-        while True:
-            answer = resolver.resolve(domain, "A", search=not nameservers, raise_on_no_answer=False)
-            if answer.rrset is not None:
-                return sorted({str(record.address) for record in answer})
-            # Historically a custom server returning NOERROR without A records
-            # allowed the next configured server to answer. NXDOMAIN is final.
-            if nameservers:
-                servers = resolver.nameservers
-                index = next(i for i, server in enumerate(servers) if server.address == answer.nameserver)
-                if index + 1 < len(servers):
-                    resolver.nameservers = servers[index + 1:]
-                    resolver.lifetime = timeout * len(resolver.nameservers)
-                    continue
-            raise dns.resolver.NoAnswer(response=answer.response)
+        answer = resolver.resolve_custom(domain) if nameservers else resolver.resolve(domain, "A", search=True)
+        return sorted({str(record.address) for record in answer})
     except (dns.exception.DNSException, OSError, ValueError) as exc:
         raise RuntimeError(str(exc)) from exc
 
