@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.3 - 2026-12-13
 
-- Resolve domains through dnspython with 16–128 workers (default 16), globally deduplicating domains before DNS resolution and retaining source attribution and exclusion priority.
-- Limit DNS queries across workers with configurable `DNS_QPS` (default 50), including retries and TCP fallback, and download external sources in parallel with `FETCH_WORKERS` (default 8).
-- Group panel settings into updates/cache, source downloads, DNS, route policy and BGP; expose concurrency and QPS settings in the panel, Compose and Portainer.
-- Keep configuration backups from 1.0.2 importable by filling missing concurrency settings with their defaults.
-- Retry truncated DNS replies over TCP and use only A records matching the requested name or its CNAME target. Keep local hosts overrides in system DNS mode.
+- Download external sources in parallel with `FETCH_WORKERS` (default 8). Resolve each unique domain once per update while preserving source attribution, separate caches and exclusion priority.
+- Configure `DNS_WORKERS` (default 16) and the shared `DNS_QPS` limit (default 50 queries per second). Retries and TCP fallback count toward this limit.
+- Use dnspython to retry truncated replies over TCP and accept only IPv4 records for the requested name or its CNAME target. System DNS mode keeps local hosts overrides, including Docker `extra_hosts`.
+- Group settings by purpose in the web panel and expose the new controls in Compose and Portainer. Backups from 1.0.2 import with defaults for the new settings.
+- No new listening ports are required. DNS queries use outbound UDP and, when needed, TCP.
 
 ## 1.0.2 - 2026-11-15
 
