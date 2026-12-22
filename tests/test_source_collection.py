@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from bgp_antifilter import dns_resolver, sources
+from bgp_antifilter import dns_resolver, sources, update_routes
 from bgp_antifilter.sources import fetch
 from bgp_antifilter.runtime_paths import LIST_FILE_SPECS
 
@@ -38,6 +38,66 @@ class SourceCollectionTests(unittest.TestCase):
     def collect(self, include_google):
         with contextlib.redirect_stdout(io.StringIO()):
             return sources.collect_sources(self.cache, 604800, include_google)
+
+    def test_source_count_advances_during_parallel_downloads_and_dns(self):
+        self.files["urls"].write_text("".join(f"https://sources.test/{i}\n" for i in range(11)))
+        self.files["asns"].write_text("AS64500\nAS64501\nAS64502\n")
+        self.files["countries"].write_text("US\nRU\n")
+        self.files["include-domains"].write_text("".join(f"inc{i}.test\n" for i in range(53)))
+        self.files["exclude-domains"].write_text("".join(f"exc{i}.test\n" for i in range(7)))
+
+        def download(url, **kwargs):
+            if "stat.ripe.net" in url:
+                return json.dumps({"data": {"resources": {"ipv4": ["192.0.2.0/24"]}}})
+            if "gstatic.com" in url:
+                return json.dumps({"prefixes": []})
+            return "198.51.100.0/24\n"
+
+        with mock.patch.object(fetch, "fetch_url", side_effect=download), \
+                mock.patch.object(dns_resolver, "resolve_ipv4_addresses", return_value=["192.0.2.10"]), \
+                mock.patch.object(sources, "write_runtime_progress") as progress, \
+                mock.patch.object(sources, "time") as clock:
+            clock.time.return_value = 100
+            clock.monotonic.side_effect = range(1, 61)
+            self.collect(True)
+        calls = progress.call_args_list
+        self.assertTrue(all(call.kwargs["items_total"] == 78 for call in calls))
+        done = [call.kwargs["items_done"] for call in calls]
+        self.assertEqual(done, sorted(done))
+        self.assertEqual(set(done), set(range(79)))
+        self.assertEqual(next(call.kwargs["items_done"] for call in calls
+                              if call.args[1] == "Resolved unique domains 54/60"), 72)
+
+    def test_shared_downloads_and_dns_count_configured_sources_only(self):
+        self.files["urls"].write_text("https://sources.test/ips\n" * 2)
+        self.files["domain-list-urls"].write_text("https://sources.test/domains\n")
+        self.files["include-domains"].write_text("shared.test\n")
+        self.files["exclude-domains"].write_text("SHARED.TEST.\n")
+
+        def download(url, **kwargs):
+            return "shared.test\nextra.test\n" if url.endswith("/domains") else "192.0.2.0/24\n"
+
+        with mock.patch.object(fetch, "fetch_url", side_effect=download), \
+                mock.patch.object(dns_resolver, "resolve_ipv4_addresses", return_value=["192.0.2.10"]), \
+                mock.patch.object(sources, "write_runtime_progress") as progress:
+            self.collect(False)
+        calls = progress.call_args_list
+        self.assertEqual(next(call.kwargs["items_done"] for call in calls
+                              if call.args[1] == "Source downloads complete"), 3)
+        self.assertEqual(next(call.kwargs["items_done"] for call in calls
+                              if call.args[1] == "Domain resolution complete"), 5)
+        done = [call.kwargs["items_done"] for call in calls]
+        self.assertEqual(done, sorted(done))
+        self.assertEqual(done[-1], 5)
+
+    def test_disabled_google_does_not_change_total_after_collection(self):
+        self.files["include-domains"].write_text("192.0.2.10\n")
+        with mock.patch.dict(os.environ, {"CACHE_DIR": str(self.cache), "INCLUDE_GOOGLE_RANGES": "0"}), \
+                mock.patch.object(update_routes, "write_runtime_progress") as progress, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(update_routes.main(["--check-sources"]), 0)
+        self.assertEqual(progress.call_args.kwargs["items_done"], 1)
+        self.assertEqual(progress.call_args.kwargs["items_total"], 1)
 
     def test_mixed_sources_keep_order_progress_and_route_roles(self):
         contents = {
@@ -117,10 +177,13 @@ class SourceCollectionTests(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"REQUIRE_ALL_URL_SOURCES": "1"}):
             with mock.patch.object(fetch, "fetch_url", side_effect=download):
-                with mock.patch.object(dns_resolver, "resolve_ipv4_addresses", side_effect=OSError("DNS unavailable")):
+                with mock.patch.object(dns_resolver, "resolve_ipv4_addresses", side_effect=OSError("DNS unavailable")), \
+                        mock.patch.object(sources, "write_runtime_progress") as progress:
                     failed, records, errors, base, include, exclude = self.collect(False)
 
         self.assertTrue(failed)
+        self.assertEqual(progress.call_args.kwargs["items_done"], 6)
+        self.assertEqual(progress.call_args.kwargs["items_total"], 6)
         self.assertEqual((base, include, exclude), ([], [], []))
         self.assertEqual([error["kind"] for error in errors], ["url", "domain-list-url", "asn", "country", "exclude-domain"])
         self.assertEqual(records[1]["error"], "domain list contains no valid domains")
@@ -286,11 +349,15 @@ class SourceCollectionTests(unittest.TestCase):
                 raise RuntimeError("offline")
             return "arin|US|ipv4|192.0.2.0|256|20260101|allocated\nripencc|RU|ipv4|198.51.100.0|256|20260101|allocated\n"
 
-        with mock.patch.object(fetch, "fetch_url", side_effect=download) as downloads:
+        with mock.patch.object(fetch, "fetch_url", side_effect=download) as downloads, \
+                mock.patch.object(sources, "write_runtime_progress") as progress:
             failed, records, errors, base, _include, _exclude = self.collect(False)
         self.assertFalse(failed)
         self.assertEqual(errors, [])
         self.assertEqual(downloads.call_count, 7)
+        counts = [call.kwargs["items_done"] for call in progress.call_args_list]
+        self.assertEqual(set(counts), {0, 2})
+        self.assertEqual(counts, sorted(counts))
         self.assertEqual([record["source"] for record in records[:2]], ["delegated-stats", "delegated-stats"])
         self.assertEqual(base, ["198.51.100.0/24\n", "192.0.2.0/24\n"])
 

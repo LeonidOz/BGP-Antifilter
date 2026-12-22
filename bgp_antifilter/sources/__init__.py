@@ -4,6 +4,7 @@ Providers update one collection context. Their records, cache namespaces and
 required/optional failure policies remain specific to each source type.
 """
 
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -83,6 +84,9 @@ class SourceCollection:
     exclude_text: list[str] = field(default_factory=list)
     fetched: dict = field(default_factory=dict)
     dns_results: dict = field(default_factory=dict)
+    # Count configured entries as their collection finishes, including failed
+    # attempts. processed_items is a separate cursor for ordered aggregation.
+    collected_items: int = 0
 
     def fetch_source(self, kind, name, url, cache_file, now, max_age,
                      progress_callback=None, dns_nameservers=None):
@@ -97,7 +101,7 @@ class SourceCollection:
         write_runtime_progress(
             "collecting-sources", message,
             percent=start + round(span * done / max(1, total)),
-            items_done=0, items_total=self.total_items,
+            items_done=self.collected_items, items_total=self.total_items,
             current_kind=current_kind, current_name=current_name,
             current_attempt=current_attempt, current_attempt_total=current_attempt_total,
         )
@@ -114,7 +118,7 @@ class SourceCollection:
             percent = 60 + round(ratio * 5)
         write_runtime_progress(
             "collecting-sources", message, percent=percent,
-            items_done=self.processed_items, items_total=self.total_items,
+            items_done=self.collected_items, items_total=self.total_items,
             current_kind=current_kind, current_name=current_name,
             current_index=current_index, current_attempt=current_attempt,
             current_attempt_total=current_attempt_total,
@@ -124,10 +128,13 @@ class SourceCollection:
 def prepare_downloads(ctx, url_sources, domain_list_sources, asn_sources,
                       country_sources, include_google, workers, limiter):
     jobs = {}
+    entries_per_job = Counter()
 
     def add(kind, name, url, value, suffix=".cache"):
         path = cache_path(ctx.cache_dir, kind, value, suffix)
         jobs.setdefault(str(path), (kind, name, url, path))
+        if kind != "country-registry":
+            entries_per_job[str(path)] += 1
 
     for kind, entries in (("url", url_sources), ("domain-list-url", domain_list_sources)):
         for source in entries:
@@ -136,10 +143,13 @@ def prepare_downloads(ctx, url_sources, domain_list_sources, asn_sources,
         number = asn.upper().removeprefix("AS")
         if number.isdigit():
             add("asn", f"AS{number}", f"https://api.routeviews.org/asn/{number}", number)
+        else:
+            ctx.collected_items += 1
     for country in country_sources:
         try:
             code = normalize_country_code(country)
         except ValueError:
+            ctx.collected_items += 1
             continue
         url = f"https://stat.ripe.net/data/country-resource-list/data.json?resource={code.lower()}&v4_format=prefix"
         add("country", code, url, code)
@@ -174,7 +184,10 @@ def prepare_downloads(ctx, url_sources, domain_list_sources, asn_sources,
 
     def run_jobs():
         for job, result in bounded_results(download, jobs.values(), workers, report_attempts):
-            ctx.fetched[str(job[3])] = result
+            key = str(job[3])
+            ctx.fetched[key] = result
+            if job[0] != "country" or result[2]:
+                ctx.collected_items += entries_per_job[key]
             ctx.preparation_progress(
                 f"Downloaded source {len(ctx.fetched)}", len(ctx.fetched), total, 10, 20,
                 current_kind=job[0], current_name=job[1],
@@ -182,27 +195,35 @@ def prepare_downloads(ctx, url_sources, domain_list_sources, asn_sources,
 
     run_jobs()
     # Registry files are shared by all countries and fetched once, concurrently.
-    if any(job[0] == "country" and not ctx.fetched[key][2] for key, job in jobs.items()):
+    pending_countries = sum(entries_per_job[key] for key, job in jobs.items()
+                            if job[0] == "country" and not ctx.fetched[key][2])
+    if pending_countries:
         jobs.clear()
         for registry in DELEGATED_REGISTRIES:
             url = f"{DELEGATED_STATS_BASE_URL}/{registry}/delegated-{registry}-latest"
             add("country-registry", registry, url, registry)
         run_jobs()
+        ctx.collected_items += pending_countries
     ctx.preparation_progress("Source downloads complete", 1, 1, 10, 20)
 
 
 def prepare_domains(ctx, domain_list_sources, exclude_domains, include_domains, workers, limiter):
-    domains = {}
+    # A downloaded domain list counts once as a URL. Only standalone include
+    # and exclude entries add to the source count when a DNS job finishes.
+    domains = Counter()
     for source in domain_list_sources:
         path = cache_path(ctx.cache_dir, "domain-list-url", source["url"])
         text, _record, ok = ctx.fetched[str(path)]
         if ok:
             parsed, _invalid = parse_domain_list(text)
-            domains.update((domain, None) for domain in parsed)
+            for domain in parsed:
+                domains.setdefault(domain, 0)
     for value in [*exclude_domains, *include_domains]:
         domain = normalize_domain_name(value)
         if domain is not None:
-            domains[domain] = None
+            domains[domain] += 1
+        else:
+            ctx.collected_items += 1
 
     system_options = {} if ctx.dns_nameservers else {"hosts": dns_resolver.read_hosts()}
 
@@ -225,6 +246,7 @@ def prepare_domains(ctx, domain_list_sources, exclude_domains, include_domains, 
     last_report = 0.0
     for domain, result in bounded_results(resolve, domains, workers):
         ctx.dns_results[domain] = result
+        ctx.collected_items += domains[domain]
         now = time.monotonic()
         if now - last_report >= 0.1 or len(ctx.dns_results) == len(domains):
             ctx.preparation_progress(

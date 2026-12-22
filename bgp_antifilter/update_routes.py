@@ -70,9 +70,13 @@ def main(argv=None):
     source_failed, sources, errors, base_text, include_text, exclude_text = collect_sources(
         cache_dir, cache_max_age, include_google
     )
+    # Google also emits diagnostic rows for disabled ranges or a parse error.
+    # Only the two actual downloads belong to the configured source count.
+    source_count = sum(s["kind"] != "google" for s in sources) + (2 if include_google else 0)
+    completed_sources = {"items_done": source_count, "items_total": source_count}
 
     if args.check_sources:
-        write_runtime_progress("completed", "Source check complete", active=False, items_done=len(sources), items_total=len(sources))
+        write_runtime_progress("completed", "Source check complete", active=False, **completed_sources)
         success = not errors
         status = build_status(
             success,
@@ -91,7 +95,7 @@ def main(argv=None):
     if not source_failed:
         try:
             progress("parsing and validating collected routes")
-            write_runtime_progress("building-routes", "Building final route set", items_done=len(sources), items_total=len(sources))
+            write_runtime_progress("building-routes", "Building final route set", **completed_sources)
             networks, routes = parse_and_build_routes(
                 output,
                 base_text,
@@ -107,7 +111,7 @@ def main(argv=None):
                 source_failed = True
             elif not args.dry_run:
                 progress("writing generated routes", final=len(networks))
-                write_runtime_progress("writing-routes", "Writing generated routes", items_done=len(sources), items_total=len(sources))
+                write_runtime_progress("writing-routes", "Writing generated routes", **completed_sources)
                 write_routes(output, networks)
         except RuntimeError as exc:
             record = {"kind": "routes", "name": "validation", "status": "failed", "error": str(exc)}
@@ -122,17 +126,17 @@ def main(argv=None):
         write_json(Path(args.snapshot), make_snapshot(networks, status, sources))
 
     if args.dry_run:
-        write_runtime_progress("completed", "Dry run complete", active=False, items_done=len(sources), items_total=len(sources))
+        write_runtime_progress("completed", "Dry run complete", active=False, **completed_sources)
         progress("dry run complete", success=success, final_routes=routes["final"])
         print(json.dumps(status, indent=2, ensure_ascii=False))
     else:
         progress("writing status and metrics")
-        write_runtime_progress("writing-status", "Writing status and metrics", items_done=len(sources), items_total=len(sources))
+        write_runtime_progress("writing-status", "Writing status and metrics", **completed_sources)
         write_json(status_file, status)
         write_metrics(metrics_file, status)
 
     progress("done", success=success, final_routes=routes["final"], duration_seconds=status["duration_seconds"])
-    write_runtime_progress("completed", "Route update complete", active=False, items_done=len(sources), items_total=len(sources))
+    write_runtime_progress("completed", "Route update complete", active=False, **completed_sources)
     print(f"Final routes: {routes['final']}")
     print(
         f"Source statuses: fresh={sum(1 for s in sources if s['status'] == 'fresh')} "
