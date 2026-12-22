@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Сообщить об уязвимости / Report a vulnerability
+    url: https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new
+    about: Отправьте приватный отчёт владельцу проекта. / Send a private report to the project owner.

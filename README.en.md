@@ -133,3 +133,12 @@ From a device behind the router, check access to a listed resource and confirm i
 - [Export a MikroTik Address List instead of BGP](docs/mikrotik.en.md#address-list-instead-of-bgp).
 - [Build from source, explore the code structure, and run checks](docs/development.en.md).
 - [Changelog](CHANGELOG.md).
+
+## Contributing
+
+[Ask a question, report a bug, or suggest a feature](https://github.com/LeonidOz/BGP-Antifilter/issues/new/choose).
+There are separate forms for BGP and list issues. You can write in English or Russian.
+
+Before submitting changes, read the [contributing guide](docs/CONTRIBUTING.en.md)
+and [code of conduct](docs/CODE_OF_CONDUCT.en.md).
+If you find a vulnerability, [report it privately](docs/SECURITY.en.md).

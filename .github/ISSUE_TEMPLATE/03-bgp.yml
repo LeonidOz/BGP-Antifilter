@@ -1,0 +1,63 @@
+name: BGP и маршрутизация / BGP and routing
+description: Сессия, приём маршрутов или направление трафика. / BGP sessions, route import, or traffic forwarding.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная форма.** Удалите секреты и личные данные. Не прикладывайте `.env`.
+        **This form is public.** Remove secrets and personal data. Omit `.env` files.
+        [Сообщить об уязвимости приватно / Report a vulnerability privately](https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new)
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения или коммит / App version or commit
+      placeholder: "1.x.y"
+    validations:
+      required: true
+  - type: input
+    id: peer
+    attributes:
+      label: Модель BGP peer и версия ПО / BGP peer model and software version
+      placeholder: MikroTik RouterOS 7.x, FRRouting 10.x
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Состояние BGP-сессии / BGP session state
+      options:
+        - Established
+        - Idle
+        - Connect
+        - Active
+        - OpenSent
+        - OpenConfirm
+        - Другое или неизвестно / Other or unknown
+    validations:
+      required: true
+  - type: checkboxes
+    id: route
+    attributes:
+      label: Где виден нужный префикс? / Where is the prefix visible?
+      description: Отметьте подтверждённые этапы. / Select the steps you have confirmed.
+      options:
+        - label: В списке маршрутов панели / Panel route list
+        - label: В полученных маршрутах BGP peer / Routes received by the BGP peer
+        - label: В активной таблице маршрутизации / Active routing table
+  - type: textarea
+    id: symptoms
+    attributes:
+      label: Что ожидали и где возникла проблема? / What did you expect and where did it fail?
+      description: |
+        Укажите пример префикса и опишите фильтр community, если это важно для диагностики.
+        Include a sample prefix and describe the community filter if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Диагностика без личных данных / Redacted diagnostics
+      description: |
+        Для Docker Compose / For Docker Compose
+        `docker compose exec bgp-antifilter birdc show protocols`
+      render: text

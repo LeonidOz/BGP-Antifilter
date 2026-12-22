@@ -1,0 +1,53 @@
+name: Ошибка в приложении / Bug report
+description: Сбой панели, генератора или обновления. / A problem with the panel, generator, or updates.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная форма.** Удалите секреты и личные данные. Не прикладывайте `.env`.
+        **This form is public.** Remove secrets and personal data. Omit `.env` files.
+        [Сообщить об уязвимости приватно / Report a vulnerability privately](https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new)
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения или коммит / App version or commit
+      placeholder: "1.x.y"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Способ установки / Installation method
+      options:
+        - Docker Compose
+        - Portainer
+        - Из исходников / From source
+        - Другой / Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: ОС и архитектура сервера / Server OS and architecture
+      placeholder: Debian 13, amd64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Как повторить ошибку / Steps to reproduce
+      description: Для ошибок панели укажите браузер и его версию. / For panel issues, include browser and version.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Ожидаемый и фактический результат / Expected and actual results
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Фрагмент логов без секретов / Redacted log excerpt
+      render: text

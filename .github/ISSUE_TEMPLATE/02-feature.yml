@@ -1,0 +1,28 @@
+name: Предложение улучшения / Feature request
+description: Новая возможность или улучшение существующей. / Suggest a new feature or improve an existing one.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная форма.** Удалите секреты и личные данные. Не прикладывайте `.env`.
+        **This form is public.** Remove secrets and personal data. Omit `.env` files.
+        [Сообщить об уязвимости приватно / Report a vulnerability privately](https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new)
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую задачу вы решаете? / What are you trying to do?
+      description: Что сейчас мешает? / What gets in the way today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Как это должно работать? / How should it work?
+      description: Приведите пример использования. / Give an example use case.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Какие варианты уже пробовали? / What alternatives have you tried?

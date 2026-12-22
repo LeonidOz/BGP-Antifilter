@@ -1,0 +1,27 @@
+name: Вопрос по настройке / Setup question
+description: Помощь с установкой и настройкой. / Get help installing or configuring the application.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная форма.** Удалите секреты и личные данные. Не прикладывайте `.env`.
+        **This form is public.** Remove secrets and personal data. Omit `.env` files.
+        [Сообщить об уязвимости приватно / Report a vulnerability privately](https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new)
+  - type: textarea
+    id: question
+    attributes:
+      label: Что хотите настроить? / What would you like to set up?
+      description: Опишите задачу и свой вопрос. / Describe your goal and question.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Окружение / Environment
+      description: Версия приложения, ОС, способ установки, BGP peer. / App version, OS, installation method, BGP peer.
+  - type: textarea
+    id: attempts
+    attributes:
+      label: Что уже пробовали? / What have you tried?
+      description: Где возникла сложность? / Where did you get stuck?

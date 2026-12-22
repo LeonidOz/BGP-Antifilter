@@ -1,0 +1,49 @@
+name: Проблема со списками / List issue
+description: Лишний или пропавший маршрут, ошибка загрузки источника. / Missing or extra route, source download failure.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Это публичная форма.** Удалите секреты и личные данные. Не прикладывайте `.env`.
+        **This form is public.** Remove secrets and personal data. Omit `.env` files.
+        [Сообщить об уязвимости приватно / Report a vulnerability privately](https://github.com/LeonidOz/BGP-Antifilter/security/advisories/new)
+  - type: input
+    id: version
+    attributes:
+      label: Версия приложения или коммит / App version or commit
+      placeholder: "1.x.y"
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Тип источника / Source type
+      options:
+        - URL
+        - IP / CIDR
+        - ASN
+        - Страна / Country
+        - Домен / Domain
+        - Google
+        - Исключение / Exclusion
+        - Другое или неизвестно / Other or unknown
+    validations:
+      required: true
+  - type: input
+    id: example
+    attributes:
+      label: Источник, домен или префикс / Source, domain, or prefix
+      description: Для закрытого источника укажите условное имя. / Use a placeholder for a private source.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Ожидаемый и фактический результат / Expected and actual results
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Результат проверки IP или домена / IP or domain check result
+      description: Какие источники или исключения показывает панель? / Which sources or exclusions does the panel show?
